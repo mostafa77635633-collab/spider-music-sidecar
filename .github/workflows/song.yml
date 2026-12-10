@@ -242,7 +242,7 @@ jobs:
                       body2 = json.dumps({"chat_id": chat, "user_id": os.environ.get("USER_ID"), "reply_to": REPLY,
                                           "options": [{"t": o["t"], "u": o["u"]} for o in opts]}).encode()
                       req2 = urllib.request.Request(os.environ["OFFER_URL"], data=body2,
-                                                    headers={"Content-Type": "application/json", "x-sidecar-secret": os.environ["SIDECAR_SECRET"]})
+                                                    headers={"Content-Type": "application/json", "x-sidecar-secret": os.environ["SIDECAR_SECRET"], "User-Agent": "Mozilla/5.0 (compatible; spider-song/1.0)"})
                       urllib.request.urlopen(req2, timeout=30).read()
                       print("offered %d options" % len(opts), flush=True)
                   except Exception as ex:
