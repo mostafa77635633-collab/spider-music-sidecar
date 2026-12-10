@@ -29,47 +29,102 @@ jobs:
           CHAT_ID: ${{ github.event.inputs.chat_id || github.event.client_payload.chat_id }}
         run: |
           python - <<'PY'
-          import os, subprocess, glob, json, urllib.request, mimetypes
 
-          token = os.environ["BOT_TOKEN"]
-          query = (os.environ.get("QUERY") or "").strip()
-          chat = (os.environ.get("CHAT_ID") or "").strip()
-          print("query:", query, "chat:", chat)
+import os, subprocess, glob, json, re, unicodedata, urllib.request
 
-          def send_text(text):
-              data = json.dumps({"chat_id": chat, "text": text}).encode()
-              req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token,
-                                           data=data, headers={"Content-Type": "application/json"})
-              print(urllib.request.urlopen(req, timeout=30).read().decode()[:200])
+token = os.environ["BOT_TOKEN"]
+query = (os.environ.get("QUERY") or "").strip()
+chat = (os.environ.get("CHAT_ID") or "").strip()
 
-          def send_audio(path, title):
-              boundary = "----spiderboundary"
-              parts = []
-              def field(name, value):
-                  parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (boundary, name, value)).encode())
-              field("chat_id", chat)
-              field("title", title[:60])
-              field("performer", "SoundCloud")
-              head = ("--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"%s\"\r\nContent-Type: audio/mpeg\r\n\r\n"
-                      % (boundary, os.path.basename(path))).encode()
-              body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % boundary).encode()
-              req = urllib.request.Request("https://api.telegram.org/bot%s/sendAudio" % token,
-                                           data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % boundary})
-              print(urllib.request.urlopen(req, timeout=180).read().decode()[:300])
+TASHKEEL = re.compile(r"[\u0617-\u061A\u064B-\u0652\u0670\u06D6-\u06ED]")
+STOP = {"اغنية","أغنية","اغنيه","أغنيه","اغاني","أغاني","remix","ريمكس","حصري","جديد",
+        "song","songs","official","audio","كلمات","مهرجان","نسخة","original"}
 
-          for f in glob.glob("out.*"):
-              os.remove(f)
-          cmd = ["yt-dlp", "--no-warnings", "--no-playlist", "-x", "--audio-format", "mp3",
-                 "--audio-quality", "0", "--max-filesize", "45m",
-                 "-o", "out.%(ext)s", "scsearch1:%s" % query]
-          p = subprocess.run(cmd, capture_output=True, text=True, timeout=420)
-          print(p.stdout[-800:])
-          print(p.stderr[-800:])
-          files = [f for f in glob.glob("out.*") if os.path.getsize(f) > 100000]
-          if not files:
-              send_text("مش لاقي \"%s\" على ساوند كلاود. تحب أبعتلك لينك يوتيوب بدلها؟" % query)
-              raise SystemExit(0)
-          path = max(files, key=os.path.getsize)
-          print("file:", path, os.path.getsize(path))
-          send_audio(path, query)
+def norm(s):
+    s = unicodedata.normalize("NFKC", s or "")
+    s = TASHKEEL.sub("", s)
+    s = re.sub(r"[أإآٱ]", "ا", s)
+    s = s.replace("ة", "ه").replace("ى", "ي").replace("ؤ", "و").replace("ئ", "ي")
+    s = re.sub(r"[^\w\s\u0600-\u06FF]", " ", s, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+def tokens(q):
+    return [w for w in norm(q).split() if len(w) >= 3 and w not in STOP]
+
+def matches(q, title):
+    toks = tokens(q)
+    if not toks:
+        return False
+    nt = norm(title)
+    return all(t in nt for t in toks)
+
+def send_text(text):
+    data = json.dumps({"chat_id": chat, "text": text}).encode()
+    req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token,
+                                 data=data, headers={"Content-Type": "application/json"})
+    print(urllib.request.urlopen(req, timeout=30).read().decode()[:160])
+
+def send_audio(path, title):
+    b = "----spiderboundary"
+    parts = []
+    def field(n, v):
+        parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, n, v)).encode())
+    field("chat_id", chat); field("title", title[:60]); field("performer", "SoundCloud")
+    head = ("--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"%s\"\r\nContent-Type: audio/mpeg\r\n\r\n"
+            % (b, os.path.basename(path))).encode()
+    body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % b).encode()
+    req = urllib.request.Request("https://api.telegram.org/bot%s/sendAudio" % token,
+                                 data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % b})
+    print(urllib.request.urlopen(req, timeout=180).read().decode()[:300])
+
+print("query:", query, "chat:", chat)
+
+s = subprocess.run(["yt-dlp", "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
+                   capture_output=True, text=True, timeout=120)
+entries = []
+if s.returncode == 0:
+    try:
+        entries = json.loads(s.stdout).get("entries") or []
+    except Exception:
+        entries = []
+else:
+    print("search failed:", s.stderr[-400:])
+
+cands = []
+for i, e in enumerate(entries):
+    title = e.get("title") or ""
+    dur = e.get("duration") or 0
+    if not matches(query, title):
+        continue
+    if not (60 <= dur <= 540):
+        continue
+    extra = len(norm(title).split()) - len(tokens(query))
+    exact = 0 if norm(title) == norm(query) else 1
+    cands.append((exact, extra, i, e))
+
+cands.sort(key=lambda c: (c[0], c[1], c[2]))
+print("matched candidates:", len(cands))
+
+if not cands:
+    send_text("مش لاقي «%s» على ساوند كلاود." % query)
+    raise SystemExit(0)
+
+pick = cands[0][3]
+url = pick.get("url") or pick.get("webpage_url") or ("https://soundcloud.com/%s" % pick.get("id"))
+print("pick:", pick.get("title"), "|", url)
+
+for f in glob.glob("out.*"):
+    os.remove(f)
+d = subprocess.run(["yt-dlp", "--no-warnings", "--no-playlist", "-x", "--audio-format", "mp3",
+                    "--audio-quality", "0", "--max-filesize", "45m", "-o", "out.%(ext)s", url],
+                   capture_output=True, text=True, timeout=420)
+print(d.stdout[-500:]); print(d.stderr[-500:])
+files = [f for f in glob.glob("out.*") if os.path.getsize(f) > 100000]
+if not files:
+    send_text("مش لاقي «%s» على ساوند كلاود." % query)
+    raise SystemExit(0)
+path = max(files, key=os.path.getsize)
+print("file:", path, os.path.getsize(path))
+send_audio(path, pick.get("title") or query)
+
           PY
