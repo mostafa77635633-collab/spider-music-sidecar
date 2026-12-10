@@ -12,23 +12,18 @@ on:
 
 jobs:
   send:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: install
-        run: pip install -q --upgrade yt-dlp
-      - name: ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - name: download and send
+      - name: go
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           QUERY: ${{ github.event.inputs.query || github.event.client_payload.query }}
           CHAT_ID: ${{ github.event.inputs.chat_id || github.event.client_payload.chat_id }}
         run: |
-          python - <<'PY'
+          curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp
+          chmod +x yt-dlp
+          python3 - <<'PY'
           import os, subprocess, glob, json, re, unicodedata, urllib.request
 
           token = os.environ["BOT_TOKEN"]
@@ -61,35 +56,33 @@ jobs:
               data = json.dumps({"chat_id": chat, "text": text}).encode()
               req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token,
                                            data=data, headers={"Content-Type": "application/json"})
-              print(urllib.request.urlopen(req, timeout=30).read().decode()[:160])
+              urllib.request.urlopen(req, timeout=30).read()
 
           def send_audio(path, title):
               b = "----spiderboundary"
+              ctype = "audio/mp4" if path.endswith((".m4a", ".mp4")) else ("audio/webm" if path.endswith(".webm") else "audio/mpeg")
               parts = []
               def field(n, v):
                   parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, n, v)).encode())
               field("chat_id", chat); field("title", title[:60]); field("performer", "SoundCloud")
-              head = ("--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"%s\"\r\nContent-Type: audio/mpeg\r\n\r\n"
-                      % (b, os.path.basename(path))).encode()
+              head = ("--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n"
+                      % (b, os.path.basename(path), ctype)).encode()
               body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % b).encode()
               req = urllib.request.Request("https://api.telegram.org/bot%s/sendAudio" % token,
                                            data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % b})
-              print(urllib.request.urlopen(req, timeout=180).read().decode()[:300])
+              print(urllib.request.urlopen(req, timeout=180).read().decode()[:200])
 
-          print("query:", query, "chat:", chat)
+          YTDLP = os.environ.get("YTDLP", "./yt-dlp")
 
-          s = subprocess.run(["yt-dlp", "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
-                             capture_output=True, text=True, timeout=120)
+          s = subprocess.run([YTDLP, "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
+                             capture_output=True, text=True, timeout=90)
           entries = []
           if s.returncode == 0:
               try:
                   entries = json.loads(s.stdout).get("entries") or []
               except Exception:
                   entries = []
-          else:
-              print("search failed:", s.stderr[-300:])
 
-          # how often each word shows up across all result titles (to spot the real artist name)
           freq = {}
           for e in entries:
               for w in set(norm(e.get("title") or "").split()):
@@ -102,12 +95,8 @@ jobs:
               if not matches(query, title) or not (60 <= dur <= 540):
                   continue
               views = e.get("view_count") or 0
-              artist_score = sum(freq.get(w, 0) for w in set(norm(title).split()) if freq.get(w, 0) >= 2)
-              cands.append({"e": e, "title": title, "views": views, "artist": artist_score, "i": i})
-
-          print("matched:", len(cands))
-          for c in cands:
-              print("   %9d views | artist %2d | %s" % (c["views"], c["artist"], c["title"][:50]))
+              artist = sum(freq.get(w, 0) for w in set(norm(title).split()) if freq.get(w, 0) >= 2)
+              cands.append({"e": e, "title": title, "views": views, "artist": artist})
 
           if not cands:
               send_text("مش لاقي «%s» على ساوند كلاود." % query)
@@ -119,23 +108,19 @@ jobs:
               tied = [c for c in cands if c["views"] >= top["views"] * 0.8]
               tied.sort(key=lambda c: (-c["artist"], -c["views"]))
               top = tied[0]
-              print("close race -> tie-break by artist name")
 
           pick = top["e"]
           url = pick.get("url") or pick.get("webpage_url")
-          print("pick:", top["title"], "| views", top["views"], "|", url)
-
           for f in glob.glob("out.*"):
               os.remove(f)
-          d = subprocess.run(["yt-dlp", "--no-warnings", "--no-playlist", "-x", "--audio-format", "mp3",
-                              "--audio-quality", "0", "--max-filesize", "45m", "-o", "out.%(ext)s", url],
-                             capture_output=True, text=True, timeout=420)
-          print(d.stderr[-400:])
+          d = subprocess.run([YTDLP, "--no-warnings", "--no-playlist", "-f", "bestaudio",
+                              "--max-filesize", "45m", "-o", "out.%(ext)s", url],
+                             capture_output=True, text=True, timeout=300)
           files = [f for f in glob.glob("out.*") if os.path.getsize(f) > 100000]
           if not files:
               send_text("مش لاقي «%s» على ساوند كلاود." % query)
               raise SystemExit(0)
           path = max(files, key=os.path.getsize)
-          print("file:", path, os.path.getsize(path))
+          print("pick:", top["title"], "| file:", path, os.path.getsize(path))
           send_audio(path, top["title"])
           PY
