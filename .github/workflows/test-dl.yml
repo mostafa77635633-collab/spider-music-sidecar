@@ -1,0 +1,16 @@
+name: dl-test
+on:
+  workflow_dispatch:
+jobs:
+  dl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show IP and install
+        run: |
+          curl -s https://ifconfig.me/ip; echo
+          python3 -m pip install -q -U yt-dlp
+          yt-dlp --version
+      - name: Try download
+        run: |
+          yt-dlp -x --audio-format mp3 --audio-quality 0 -o "/tmp/out.%(ext)s" "ytsearch1:amr diab tamally maak" 2>&1 | tail -25
+          ls -l /tmp/out.* 2>&1 || echo "NO FILE"
