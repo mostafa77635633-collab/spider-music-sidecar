@@ -18,6 +18,8 @@ jobs:
       - name: go
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          EVO_BOT_TOKEN: ${{ secrets.EVO_BOT_TOKEN }}
+          BOT: ${{ github.event.client_payload.bot }}
           QUERY: ${{ github.event.inputs.query || github.event.client_payload.query }}
           CHAT_ID: ${{ github.event.client_payload.chat_id || github.event.inputs.chat_id }}
           MODE: ${{ github.event.client_payload.mode }}
@@ -31,7 +33,8 @@ jobs:
           python3 - <<'PY'
           import os, subprocess, glob, json, re, unicodedata, urllib.request
 
-          token = os.environ["BOT_TOKEN"]
+          BOT = (os.environ.get("BOT") or "Spider1rbot").strip()
+          token = os.environ["EVO_BOT_TOKEN"] if BOT.lower().startswith("evo") else os.environ["BOT_TOKEN"]
           query = (os.environ.get("QUERY") or "").strip()
           chat = (os.environ.get("CHAT_ID") or "").strip()
           if not chat or not re.fullmatch(r"-?\d{3,20}", chat):
@@ -115,7 +118,7 @@ jobs:
               parts = []
               def field(n, v):
                   parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, n, v)).encode())
-              field("chat_id", chat); field("title", title[:60]); field("performer", (performer or "SoundCloud")[:60]); field("caption", "🎵 @Spider1rbot")
+              field("chat_id", chat); field("title", title[:60]); field("performer", (performer or "SoundCloud")[:60]); field("caption", "🎵 @" + BOT)
               head = ("--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n"
                       % (b, os.path.basename(path), ctype)).encode()
               body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % b).encode()
