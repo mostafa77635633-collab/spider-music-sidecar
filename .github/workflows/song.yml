@@ -31,7 +31,8 @@ jobs:
           curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp
           chmod +x yt-dlp
           python3 - <<'PY'
-          import os, subprocess, glob, json, re, unicodedata, urllib.request
+          import os, subprocess, glob, json, re, unicodedata, urllib.request, time
+          T0 = time.time()
 
           BOT = (os.environ.get("BOT") or "Spider1rbot").strip()
           token = os.environ["EVO_BOT_TOKEN"] if BOT.lower().startswith("evo") else os.environ["BOT_TOKEN"]
@@ -125,6 +126,7 @@ jobs:
               req = urllib.request.Request("https://api.telegram.org/bot%s/sendAudio" % token,
                                            data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % b})
               print(urllib.request.urlopen(req, timeout=180).read().decode()[:200])
+              print("t sent: %.1fs" % (time.time() - T0), flush=True)
 
           YTDLP = os.environ.get("YTDLP", "./yt-dlp")
 
@@ -183,6 +185,7 @@ jobs:
 
           s = subprocess.run([YTDLP, "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
                              capture_output=True, text=True, timeout=90)
+          print("t search: %.1fs" % (time.time() - T0), flush=True)
           entries = []
           if s.returncode == 0:
               try:
@@ -229,5 +232,6 @@ jobs:
               raise SystemExit(0)
           path = max(files, key=os.path.getsize)
           print("pick:", top["title"], "| file:", path, os.path.getsize(path))
+          print("t download: %.1fs" % (time.time() - T0), flush=True)
           send_audio(path, top["title"], pick.get("uploader") or "")
           PY
