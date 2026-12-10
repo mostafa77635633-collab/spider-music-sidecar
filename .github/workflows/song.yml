@@ -20,7 +20,12 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           QUERY: ${{ github.event.inputs.query || github.event.client_payload.query }}
           CHAT_ID: ${{ github.event.client_payload.chat_id || github.event.inputs.chat_id }}
+          MODE: ${{ github.event.client_payload.mode }}
+          FORMAT: ${{ github.event.client_payload.format }}
+          FILE_ID: ${{ github.event.client_payload.file_id }}
+          REPLY_TO: ${{ github.event.client_payload.reply_to }}
         run: |
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) || echo "no ffmpeg"
           curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp
           chmod +x yt-dlp
           python3 - <<'PY'
@@ -61,6 +66,49 @@ jobs:
                                            data=data, headers={"Content-Type": "application/json"})
               urllib.request.urlopen(req, timeout=30).read()
 
+          REPLY = (os.environ.get("REPLY_TO") or "").strip()
+
+          def send_media(method, fieldname, path, ctype, extra=None):
+              b = "----spiderboundary"
+              parts = []
+              def field(n, v):
+                  parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, n, v)).encode())
+              field("chat_id", chat)
+              if REPLY and re.fullmatch(r"\d{1,15}", REPLY):
+                  field("reply_parameters", json.dumps({"message_id": int(REPLY)}))
+              for k, v in (extra or {}).items():
+                  field(k, v)
+              head = ("--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n"
+                      % (b, fieldname, os.path.basename(path), ctype)).encode()
+              body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % b).encode()
+              req = urllib.request.Request("https://api.telegram.org/bot%s/%s" % (token, method),
+                                           data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % b})
+              print(urllib.request.urlopen(req, timeout=300).read().decode()[:200], flush=True)
+
+          def ffmpeg_convert(src, fmt):
+              if fmt == "audio":
+                  out = "conv.mp3"
+                  subprocess.run(["ffmpeg", "-y", "-i", src, "-vn", "-b:a", "128k", out], capture_output=True, timeout=600)
+                  if os.path.exists(out) and os.path.getsize(out) > 1000:
+                      send_media("sendAudio", "audio", out, "audio/mpeg", {"caption": "تم التحويل"})
+                      return True
+              if fmt == "voice":
+                  out = "conv.ogg"
+                  subprocess.run(["ffmpeg", "-y", "-i", src, "-vn", "-c:a", "libopus", "-b:a", "64k", out], capture_output=True, timeout=600)
+                  if os.path.exists(out) and os.path.getsize(out) > 1000:
+                      send_media("sendVoice", "voice", out, "audio/ogg")
+                      return True
+              out = "conv.mp4"
+              subprocess.run(["ffmpeg", "-y", "-i", src, "-an", "-vf", "scale=480:-2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", out], capture_output=True, timeout=900)
+              if os.path.exists(out) and os.path.getsize(out) > 1000:
+                  send_media("sendAnimation", "animation", out, "video/mp4")
+                  return True
+              return False
+
+          MODE = (os.environ.get("MODE") or "song").strip()
+          FMT = (os.environ.get("FORMAT") or "").strip()
+          FILE_ID = (os.environ.get("FILE_ID") or "").strip()
+
           def send_audio(path, title, performer):
               b = "----spiderboundary"
               ctype = "audio/mp4" if path.endswith((".m4a", ".mp4")) else ("audio/webm" if path.endswith(".webm") else "audio/mpeg")
@@ -91,6 +139,35 @@ jobs:
                   print("direct failed:", (d.stderr or "")[:600], flush=True)
                   return None
               return max(fs, key=os.path.getsize)
+
+          if MODE == "convert":
+              src = None
+              try:
+                  if FILE_ID:
+                      info = json.loads(urllib.request.urlopen(
+                          "https://api.telegram.org/bot%s/getFile?file_id=%s" % (token, FILE_ID), timeout=30).read())
+                      fp = (info.get("result") or {}).get("file_path")
+                      if fp:
+                          urllib.request.urlretrieve("https://api.telegram.org/file/bot%s/%s" % (token, fp), "in.bin")
+                          if os.path.getsize("in.bin") > 1000:
+                              src = "in.bin"
+                  elif is_url(query):
+                      for f in glob.glob("in.*"):
+                          os.remove(f)
+                      subprocess.run([YTDLP, "--no-warnings", "--no-playlist", "-f", "best", "-o", "in.%(ext)s", query],
+                                     capture_output=True, text=True, timeout=300)
+                      fs = [f for f in glob.glob("in.*") if os.path.getsize(f) > 1000]
+                      if fs:
+                          src = max(fs, key=os.path.getsize)
+              except Exception as e:
+                  print("download failed:", str(e)[:300], flush=True)
+              if not src:
+                  send_text("مقدرتش أنزل الملف، جرب تاني.")
+                  raise SystemExit(0)
+              ok = ffmpeg_convert(src, FMT)
+              if not ok:
+                  send_text("التحويل فشل، جرب صيغة تانية.")
+              raise SystemExit(0)
 
           if is_url(query):
               p = direct(query)
