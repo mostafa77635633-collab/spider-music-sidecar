@@ -1,0 +1,20 @@
+name: dl-test2
+on:
+  workflow_dispatch:
+jobs:
+  dl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build sidecar image
+        run: docker build -t sidecar . 2>&1 | tail -15
+      - name: Run container and request a song
+        run: |
+          docker run -d --name sc -e BOT_TOKEN=123:dummy -e SIDECAR_SECRET=testsecret -e ADMIN_ID=1 -p 8080:8080 sidecar
+          for i in $(seq 1 30); do sleep 5; if curl -sf http://127.0.0.1:8080/health >/dev/null; then echo "healthy after $((i*5))s"; break; fi; done
+          curl -s http://127.0.0.1:8080/health; echo
+          curl -s -X POST http://127.0.0.1:8080/music -H "content-type: application/json" -H "x-sidecar-secret: testsecret" -d '{"chat_id":1,"query":"amr diab tamally maak"}'; echo
+          sleep 200
+          echo "=== container log"
+          docker logs sc 2>&1 | tail -40
