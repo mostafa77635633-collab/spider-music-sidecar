@@ -26,6 +26,9 @@ jobs:
           FORMAT: ${{ github.event.client_payload.format }}
           FILE_ID: ${{ github.event.client_payload.file_id }}
           REPLY_TO: ${{ github.event.client_payload.reply_to }}
+          USER_ID: ${{ github.event.client_payload.user_id }}
+          OFFER_URL: ${{ github.event.client_payload.offer_url }}
+          SIDECAR_SECRET: ${{ secrets.SIDECAR_SECRET }}
         run: |
           if [ "$MODE" = "convert" ]; then command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) || echo "no ffmpeg"; fi
           curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp
@@ -65,7 +68,10 @@ jobs:
               return all(t in nt for t in toks)
 
           def send_text(text):
-              data = json.dumps({"chat_id": chat, "text": text}).encode()
+              payload = {"chat_id": chat, "text": text}
+              if REPLY and re.fullmatch(r"\d{1,15}", REPLY):
+                  payload["reply_parameters"] = {"message_id": int(REPLY), "allow_sending_without_reply": True}
+              data = json.dumps(payload).encode()
               req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token,
                                            data=data, headers={"Content-Type": "application/json"})
               urllib.request.urlopen(req, timeout=30).read()
@@ -79,7 +85,7 @@ jobs:
                   parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, n, v)).encode())
               field("chat_id", chat)
               if REPLY and re.fullmatch(r"\d{1,15}", REPLY):
-                  field("reply_parameters", json.dumps({"message_id": int(REPLY)}))
+                  field("reply_parameters", json.dumps({"message_id": int(REPLY), "allow_sending_without_reply": True}))
               for k, v in (extra or {}).items():
                   field(k, v)
               head = ("--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n"
@@ -208,7 +214,40 @@ jobs:
               artist = sum(freq.get(w, 0) for w in set(norm(title).split()) if freq.get(w, 0) >= 2)
               cands.append({"e": e, "title": title, "views": views, "artist": artist})
 
+          def offer_list():
+              pool, seen = [], set()
+              for e in entries:
+                  title = (e.get("title") or "").strip()
+                  dur = e.get("duration") or 0
+                  if not title or not (60 <= dur <= 540):
+                      continue
+                  k2 = norm(title)
+                  if not k2 or k2 in seen:
+                      continue
+                  seen.add(k2)
+                  upl = (e.get("uploader") or "").strip()
+                  label = title if (not upl or norm(upl) in norm(title)) else title + " - " + upl
+                  pool.append({"t": label[:80], "u": e.get("url") or e.get("webpage_url") or "", "v": e.get("view_count") or 0})
+              pool.sort(key=lambda c: -c["v"])
+              return pool[:3]
+
           if not cands:
+              opts = offer_list()
+              if len(opts) >= 2 and os.environ.get("OFFER_URL") and os.environ.get("SIDECAR_SECRET") and os.environ.get("USER_ID"):
+                  lines = ["← مش لاقيها زي ما هي، اختار واحدة من دول ."]
+                  for i2, o in enumerate(opts, 1):
+                      lines.append("← %d . %s ." % (i2, o["t"]))
+                  send_text("\n".join(lines))
+                  try:
+                      body2 = json.dumps({"chat_id": chat, "user_id": os.environ.get("USER_ID"), "reply_to": REPLY,
+                                          "options": [{"t": o["t"], "u": o["u"]} for o in opts]}).encode()
+                      req2 = urllib.request.Request(os.environ["OFFER_URL"], data=body2,
+                                                    headers={"Content-Type": "application/json", "x-sidecar-secret": os.environ["SIDECAR_SECRET"]})
+                      urllib.request.urlopen(req2, timeout=30).read()
+                      print("offered %d options" % len(opts), flush=True)
+                  except Exception as ex:
+                      print("offer callback failed:", str(ex)[:200], flush=True)
+                  raise SystemExit(0)
               send_text("مش لاقي «%s» على ساوند كلاود." % query)
               raise SystemExit(0)
 
