@@ -137,6 +137,24 @@ jobs:
 
           YTDLP = os.environ.get("YTDLP", "./yt-dlp")
 
+          def valid_audio(p):
+              try:
+                  if os.path.getsize(p) < 100000:
+                      return False
+                  with open(p, "rb") as fh:
+                      h = fh.read(16)
+              except Exception:
+                  return False
+              if len(h) < 12:
+                  return False
+              if h[4:8] == b"ftyp" or h[:4] in (b"OggS", b"fLaC", b"RIFF", b"\x1aE\xdf\xa3"):
+                  return True
+              if h[:3] == b"ID3":
+                  return True
+              if h[0] == 0xFF and (h[1] & 0xE0) == 0xE0:
+                  return True
+              return False
+
           def is_url(q):
               return bool(re.match(r"^https?://", q, re.I))
 
@@ -187,6 +205,10 @@ jobs:
                   send_text("مقدرتش أنزّل الرابط ده. جرب رابط تاني.")
                   raise SystemExit(0)
               print("direct url ok:", query, "|", p, flush=True)
+              if not valid_audio(p):
+                  print("bad audio payload, not sending:", p, flush=True)
+                  send_text("الملف اللي نزل مش سليم، جرب تاني")
+                  raise SystemExit(0)
               send_audio(p, "🎧", "")
               raise SystemExit(0)
 
@@ -269,5 +291,9 @@ jobs:
           path = max(files, key=os.path.getsize)
           print("pick:", top["title"], "| file:", path, os.path.getsize(path))
           print("t download: %.1fs" % (time.time() - T0), flush=True)
+          if not valid_audio(path):
+              print("bad audio payload, not sending:", path, flush=True)
+              send_text("الملف اللي نزل مش سليم، جرب تاني")
+              raise SystemExit(0)
           send_audio(path, top["title"], pick.get("uploader") or "")
           PY
