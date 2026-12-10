@@ -132,7 +132,7 @@ jobs:
               body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % b).encode()
               req = urllib.request.Request("https://api.telegram.org/bot%s/sendAudio" % token,
                                            data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % b})
-              print(urllib.request.urlopen(req, timeout=180).read().decode()[:200])
+              print(urllib.request.urlopen(req, timeout=180).read().decode()[:700])
               print("t sent: %.1fs" % (time.time() - T0), flush=True)
 
           YTDLP = os.environ.get("YTDLP", "./yt-dlp")
