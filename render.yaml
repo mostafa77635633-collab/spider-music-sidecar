@@ -1,0 +1,21 @@
+# Render Blueprint. Point Render at the repo containing this file.
+services:
+  - type: web
+    name: spider-music
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: SIDECAR_SECRET
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: MAX_CONCURRENT
+        value: "1"
+      - key: YTDLP_UPDATE_HOUR_UTC
+        value: "4"
