@@ -29,7 +29,6 @@ jobs:
           CHAT_ID: ${{ github.event.inputs.chat_id || github.event.client_payload.chat_id }}
         run: |
           python - <<'PY'
-
           import os, subprocess, glob, json, re, unicodedata, urllib.request
 
           token = os.environ["BOT_TOKEN"]
@@ -61,7 +60,7 @@ jobs:
           def send_text(text):
               data = json.dumps({"chat_id": chat, "text": text}).encode()
               req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token,
-                                 data=data, headers={"Content-Type": "application/json"})
+                                           data=data, headers={"Content-Type": "application/json"})
               print(urllib.request.urlopen(req, timeout=30).read().decode()[:160])
 
           def send_audio(path, title):
@@ -71,16 +70,16 @@ jobs:
                   parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, n, v)).encode())
               field("chat_id", chat); field("title", title[:60]); field("performer", "SoundCloud")
               head = ("--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"%s\"\r\nContent-Type: audio/mpeg\r\n\r\n"
-            % (b, os.path.basename(path))).encode()
+                      % (b, os.path.basename(path))).encode()
               body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % b).encode()
               req = urllib.request.Request("https://api.telegram.org/bot%s/sendAudio" % token,
-                                 data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % b})
+                                           data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % b})
               print(urllib.request.urlopen(req, timeout=180).read().decode()[:300])
 
           print("query:", query, "chat:", chat)
 
           s = subprocess.run(["yt-dlp", "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
-                   capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True, timeout=120)
           entries = []
           if s.returncode == 0:
               try:
@@ -88,42 +87,55 @@ jobs:
               except Exception:
                   entries = []
           else:
-              print("search failed:", s.stderr[-400:])
+              print("search failed:", s.stderr[-300:])
+
+          # how often each word shows up across all result titles (to spot the real artist name)
+          freq = {}
+          for e in entries:
+              for w in set(norm(e.get("title") or "").split()):
+                  freq[w] = freq.get(w, 0) + 1
 
           cands = []
           for i, e in enumerate(entries):
               title = e.get("title") or ""
               dur = e.get("duration") or 0
-              if not matches(query, title):
+              if not matches(query, title) or not (60 <= dur <= 540):
                   continue
-              if not (60 <= dur <= 540):
-                  continue
-              extra = len(norm(title).split()) - len(tokens(query))
-              exact = 0 if norm(title) == norm(query) else 1
-              cands.append((exact, extra, i, e))
+              views = e.get("view_count") or 0
+              artist_score = sum(freq.get(w, 0) for w in set(norm(title).split()) if freq.get(w, 0) >= 2)
+              cands.append({"e": e, "title": title, "views": views, "artist": artist_score, "i": i})
 
-          cands.sort(key=lambda c: (c[0], c[1], c[2]))
-          print("matched candidates:", len(cands))
+          print("matched:", len(cands))
+          for c in cands:
+              print("   %9d views | artist %2d | %s" % (c["views"], c["artist"], c["title"][:50]))
 
           if not cands:
               send_text("مش لاقي «%s» على ساوند كلاود." % query)
               raise SystemExit(0)
 
-          pick = cands[0][3]
-          url = pick.get("url") or pick.get("webpage_url") or ("https://soundcloud.com/%s" % pick.get("id"))
-          print("pick:", pick.get("title"), "|", url)
+          cands.sort(key=lambda c: -c["views"])
+          top = cands[0]
+          if len(cands) > 1 and top["views"] > 0 and cands[1]["views"] >= top["views"] * 0.8:
+              tied = [c for c in cands if c["views"] >= top["views"] * 0.8]
+              tied.sort(key=lambda c: (-c["artist"], -c["views"]))
+              top = tied[0]
+              print("close race -> tie-break by artist name")
+
+          pick = top["e"]
+          url = pick.get("url") or pick.get("webpage_url")
+          print("pick:", top["title"], "| views", top["views"], "|", url)
 
           for f in glob.glob("out.*"):
               os.remove(f)
           d = subprocess.run(["yt-dlp", "--no-warnings", "--no-playlist", "-x", "--audio-format", "mp3",
-                    "--audio-quality", "0", "--max-filesize", "45m", "-o", "out.%(ext)s", url],
-                   capture_output=True, text=True, timeout=420)
-          print(d.stdout[-500:]); print(d.stderr[-500:])
+                              "--audio-quality", "0", "--max-filesize", "45m", "-o", "out.%(ext)s", url],
+                             capture_output=True, text=True, timeout=420)
+          print(d.stderr[-400:])
           files = [f for f in glob.glob("out.*") if os.path.getsize(f) > 100000]
           if not files:
               send_text("مش لاقي «%s» على ساوند كلاود." % query)
               raise SystemExit(0)
           path = max(files, key=os.path.getsize)
           print("file:", path, os.path.getsize(path))
-          send_audio(path, pick.get("title") or query)
+          send_audio(path, top["title"])
           PY
