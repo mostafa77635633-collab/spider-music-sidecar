@@ -19,7 +19,7 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           QUERY: ${{ github.event.inputs.query || github.event.client_payload.query }}
-          CHAT_ID: ${{ github.event.inputs.chat_id || github.event.client_payload.chat_id }}
+          CHAT_ID: ${{ github.event.client_payload.chat_id || github.event.inputs.chat_id }}
         run: |
           curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp
           chmod +x yt-dlp
@@ -29,6 +29,9 @@ jobs:
           token = os.environ["BOT_TOKEN"]
           query = (os.environ.get("QUERY") or "").strip()
           chat = (os.environ.get("CHAT_ID") or "").strip()
+          if not chat or not re.fullmatch(r"-?\d{3,20}", chat):
+              print("ERROR: no valid chat_id in the request payload, nothing was sent", flush=True)
+              raise SystemExit(1)
 
           TASHKEEL = re.compile(r"[\u0617-\u061A\u064B-\u0652\u0670\u06D6-\u06ED]")
           STOP = {"اغنية","أغنية","اغنيه","أغنيه","اغاني","أغاني","remix","ريمكس","حصري","جديد",
