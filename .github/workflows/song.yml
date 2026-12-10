@@ -77,6 +77,30 @@ jobs:
 
           YTDLP = os.environ.get("YTDLP", "./yt-dlp")
 
+          def is_url(q):
+              return bool(re.match(r"^https?://", q, re.I))
+
+          def direct(u):
+              for f in glob.glob("out.*"):
+                  os.remove(f)
+              d = subprocess.run([YTDLP, "--no-warnings", "--no-playlist", "-f", "bestaudio/best", "-N", "8",
+                                  "--max-filesize", "45m", "-o", "out.%(ext)s", u],
+                                 capture_output=True, text=True, timeout=300)
+              fs = [f for f in glob.glob("out.*") if os.path.getsize(f) > 50000]
+              if not fs:
+                  print("direct failed:", (d.stderr or "")[:600], flush=True)
+                  return None
+              return max(fs, key=os.path.getsize)
+
+          if is_url(query):
+              p = direct(query)
+              if not p:
+                  send_text("مقدرتش أنزّل الرابط ده. جرب رابط تاني.")
+                  raise SystemExit(0)
+              print("direct url ok:", query, "|", p, flush=True)
+              send_audio(p, "🎧", "")
+              raise SystemExit(0)
+
           s = subprocess.run([YTDLP, "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
                              capture_output=True, text=True, timeout=90)
           entries = []
