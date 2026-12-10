@@ -20,6 +20,8 @@ jobs:
           python-version: "3.12"
       - name: install
         run: pip install -q --upgrade yt-dlp
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: download and send
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
