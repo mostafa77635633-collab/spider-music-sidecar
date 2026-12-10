@@ -1,0 +1,73 @@
+name: song
+
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        required: true
+      chat_id:
+        required: true
+  repository_dispatch:
+    types: [song]
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install
+        run: pip install -q --upgrade yt-dlp
+      - name: download and send
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          QUERY: ${{ github.event.inputs.query || github.event.client_payload.query }}
+          CHAT_ID: ${{ github.event.inputs.chat_id || github.event.client_payload.chat_id }}
+        run: |
+          python - <<'PY'
+          import os, subprocess, glob, json, urllib.request, mimetypes
+
+          token = os.environ["BOT_TOKEN"]
+          query = (os.environ.get("QUERY") or "").strip()
+          chat = (os.environ.get("CHAT_ID") or "").strip()
+          print("query:", query, "chat:", chat)
+
+          def send_text(text):
+              data = json.dumps({"chat_id": chat, "text": text}).encode()
+              req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token,
+                                           data=data, headers={"Content-Type": "application/json"})
+              print(urllib.request.urlopen(req, timeout=30).read().decode()[:200])
+
+          def send_audio(path, title):
+              boundary = "----spiderboundary"
+              parts = []
+              def field(name, value):
+                  parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (boundary, name, value)).encode())
+              field("chat_id", chat)
+              field("title", title[:60])
+              field("performer", "SoundCloud")
+              head = ("--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"%s\"\r\nContent-Type: audio/mpeg\r\n\r\n"
+                      % (boundary, os.path.basename(path))).encode()
+              body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % boundary).encode()
+              req = urllib.request.Request("https://api.telegram.org/bot%s/sendAudio" % token,
+                                           data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % boundary})
+              print(urllib.request.urlopen(req, timeout=180).read().decode()[:300])
+
+          for f in glob.glob("out.*"):
+              os.remove(f)
+          cmd = ["yt-dlp", "--no-warnings", "--no-playlist", "-x", "--audio-format", "mp3",
+                 "--audio-quality", "0", "--max-filesize", "45m",
+                 "-o", "out.%(ext)s", "scsearch1:%s" % query]
+          p = subprocess.run(cmd, capture_output=True, text=True, timeout=420)
+          print(p.stdout[-800:])
+          print(p.stderr[-800:])
+          files = [f for f in glob.glob("out.*") if os.path.getsize(f) > 100000]
+          if not files:
+              send_text("مش لاقي \"%s\" على ساوند كلاود. تحب أبعتلك لينك يوتيوب بدلها؟" % query)
+              raise SystemExit(0)
+          path = max(files, key=os.path.getsize)
+          print("file:", path, os.path.getsize(path))
+          send_audio(path, query)
+          PY
