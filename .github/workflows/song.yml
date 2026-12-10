@@ -21,14 +21,10 @@ jobs:
           QUERY: ${{ github.event.inputs.query || github.event.client_payload.query }}
           CHAT_ID: ${{ github.event.inputs.chat_id || github.event.client_payload.chat_id }}
         run: |
-          S=$(date +%s%3N)
           curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp
-          echo "curl yt-dlp ms: $(( $(date +%s%3N) - S ))"
           chmod +x yt-dlp
           python3 - <<'PY'
-          import os, subprocess, glob, json, re, unicodedata, urllib.request, time
-          t0=time.time()
-          def T(m): print('T %.1fs %s' % (time.time()-t0, m), flush=True)
+          import os, subprocess, glob, json, re, unicodedata, urllib.request
 
           token = os.environ["BOT_TOKEN"]
           query = (os.environ.get("QUERY") or "").strip()
@@ -78,7 +74,6 @@ jobs:
 
           YTDLP = os.environ.get("YTDLP", "./yt-dlp")
 
-          T("start python")
           s = subprocess.run([YTDLP, "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
                              capture_output=True, text=True, timeout=90)
           entries = []
@@ -88,7 +83,6 @@ jobs:
               except Exception:
                   entries = []
 
-          T("search done")
           freq = {}
           for e in entries:
               for w in set(norm(e.get("title") or "").split()):
@@ -115,22 +109,18 @@ jobs:
               tied.sort(key=lambda c: (-c["artist"], -c["views"]))
               top = tied[0]
 
-          T("rank done")
           pick = top["e"]
           url = pick.get("url") or pick.get("webpage_url")
           for f in glob.glob("out.*"):
               os.remove(f)
-          d = subprocess.run([YTDLP, "--no-warnings", "--no-playlist", "-f", "bestaudio",
+          d = subprocess.run([YTDLP, "--no-warnings", "--no-playlist", "-f", "bestaudio", "-N", "8",
                               "--max-filesize", "45m", "-o", "out.%(ext)s", url],
                              capture_output=True, text=True, timeout=300)
-          T("download done")
           files = [f for f in glob.glob("out.*") if os.path.getsize(f) > 100000]
           if not files:
               send_text("مش لاقي «%s» على ساوند كلاود." % query)
               raise SystemExit(0)
           path = max(files, key=os.path.getsize)
           print("pick:", top["title"], "| file:", path, os.path.getsize(path))
-          T("before send")
           send_audio(path, top["title"])
-          T("sent")
           PY
