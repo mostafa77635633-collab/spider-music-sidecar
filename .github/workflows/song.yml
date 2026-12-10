@@ -27,8 +27,8 @@ jobs:
           chmod +x yt-dlp
           python3 - <<'PY'
           import os, subprocess, glob, json, re, unicodedata, urllib.request, time
-t0=time.time()
-def T(m): print('T %.1fs %s' % (time.time()-t0, m), flush=True)
+          t0=time.time()
+          def T(m): print('T %.1fs %s' % (time.time()-t0, m), flush=True)
 
           token = os.environ["BOT_TOKEN"]
           query = (os.environ.get("QUERY") or "").strip()
@@ -79,7 +79,7 @@ def T(m): print('T %.1fs %s' % (time.time()-t0, m), flush=True)
           YTDLP = os.environ.get("YTDLP", "./yt-dlp")
 
           T("start python")
-s = subprocess.run([YTDLP, "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
+          s = subprocess.run([YTDLP, "--no-warnings", "-J", "--flat-playlist", "scsearch8:%s" % query],
                              capture_output=True, text=True, timeout=90)
           entries = []
           if s.returncode == 0:
@@ -89,7 +89,7 @@ s = subprocess.run([YTDLP, "--no-warnings", "-J", "--flat-playlist", "scsearch8:
                   entries = []
 
           T("search done")
-freq = {}
+          freq = {}
           for e in entries:
               for w in set(norm(e.get("title") or "").split()):
                   freq[w] = freq.get(w, 0) + 1
@@ -116,7 +116,7 @@ freq = {}
               top = tied[0]
 
           T("rank done")
-pick = top["e"]
+          pick = top["e"]
           url = pick.get("url") or pick.get("webpage_url")
           for f in glob.glob("out.*"):
               os.remove(f)
@@ -124,13 +124,13 @@ pick = top["e"]
                               "--max-filesize", "45m", "-o", "out.%(ext)s", url],
                              capture_output=True, text=True, timeout=300)
           T("download done")
-files = [f for f in glob.glob("out.*") if os.path.getsize(f) > 100000]
+          files = [f for f in glob.glob("out.*") if os.path.getsize(f) > 100000]
           if not files:
               send_text("مش لاقي «%s» على ساوند كلاود." % query)
               raise SystemExit(0)
           path = max(files, key=os.path.getsize)
           print("pick:", top["title"], "| file:", path, os.path.getsize(path))
           T("before send")
-send_audio(path, top["title"])
-T("sent")
+          send_audio(path, top["title"])
+          T("sent")
           PY
