@@ -61,13 +61,13 @@ jobs:
                                            data=data, headers={"Content-Type": "application/json"})
               urllib.request.urlopen(req, timeout=30).read()
 
-          def send_audio(path, title):
+          def send_audio(path, title, performer):
               b = "----spiderboundary"
               ctype = "audio/mp4" if path.endswith((".m4a", ".mp4")) else ("audio/webm" if path.endswith(".webm") else "audio/mpeg")
               parts = []
               def field(n, v):
                   parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, n, v)).encode())
-              field("chat_id", chat); field("title", title[:60]); field("performer", "SoundCloud")
+              field("chat_id", chat); field("title", title[:60]); field("performer", (performer or "SoundCloud")[:60]); field("caption", "🎵 @Spider1rbot")
               head = ("--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n"
                       % (b, os.path.basename(path), ctype)).encode()
               body = b"".join(parts) + head + open(path, "rb").read() + ("\r\n--%s--\r\n" % b).encode()
@@ -125,5 +125,5 @@ jobs:
               raise SystemExit(0)
           path = max(files, key=os.path.getsize)
           print("pick:", top["title"], "| file:", path, os.path.getsize(path))
-          send_audio(path, top["title"])
+          send_audio(path, top["title"], pick.get("uploader") or "")
           PY
