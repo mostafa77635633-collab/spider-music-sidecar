@@ -27,7 +27,7 @@ jobs:
           FILE_ID: ${{ github.event.client_payload.file_id }}
           REPLY_TO: ${{ github.event.client_payload.reply_to }}
         run: |
-          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) || echo "no ffmpeg"
+          if [ "$MODE" = "convert" ]; then command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) || echo "no ffmpeg"; fi
           curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp
           chmod +x yt-dlp
           python3 - <<'PY'
