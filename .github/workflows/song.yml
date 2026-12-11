@@ -140,14 +140,14 @@ jobs:
                       pass
               return 0
 
-          def send_audio(path, title, performer):
+          def send_audio(path, title, performer, known=0):
               b = "----spiderboundary"
               ctype = "audio/mp4" if path.endswith((".m4a", ".mp4")) else ("audio/webm" if path.endswith(".webm") else "audio/mpeg")
               parts = []
               def field(n, v):
                   parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, n, v)).encode())
               field("chat_id", chat); field("title", title[:60]); field("performer", (performer or "SoundCloud")[:60]); field("caption", "🎵 @" + BOT)
-              _dur = audio_duration(path)
+              _dur = audio_duration(path) or int(known or 0)
               if _dur > 0:
                   field("duration", str(int(_dur)))
               print("audio duration:", _dur, flush=True)
@@ -319,5 +319,5 @@ jobs:
               print("bad audio payload, not sending:", path, flush=True)
               send_text("الملف اللي نزل مش سليم، جرب تاني")
               raise SystemExit(0)
-          send_audio(path, top["title"], pick.get("uploader") or "")
+          send_audio(path, top["title"], pick.get("uploader") or "", pick.get("duration") or 0)
           PY
